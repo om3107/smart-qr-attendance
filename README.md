@@ -74,12 +74,6 @@ npm run dev
 
 ---
 
-## 👥 Demo Accounts
-
-| Role | Email | Password |
-|---|---|---|
-| 👩‍🏫 Teacher | sampada@qrattendance.com | teacher123 |
-| 👨‍🎓 Student | onkar@qrattendance.com | student123 |
 
 ---
 
