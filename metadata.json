@@ -1,0 +1,8 @@
+{
+  "name": "Smart QR Attendance",
+  "description": "A role-based web app for managing student attendance using QR codes, featuring real-time tracking and geolocation verification.",
+  "requestFramePermissions": [
+    "camera",
+    "geolocation"
+  ]
+}
