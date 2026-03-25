@@ -20,6 +20,8 @@ export interface Session {
   teacherLongitude: number;
   createdAt: any; // Timestamp
   expiresAt: any; // Timestamp
+  status: 'active' | 'closed'; // 'active' or 'closed'
+  closedAt?: any; // Timestamp when session was closed
 }
 
 export interface AttendanceRecord {

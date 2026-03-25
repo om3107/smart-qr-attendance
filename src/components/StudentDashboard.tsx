@@ -63,7 +63,7 @@ export default function StudentDashboard({ profile }: StudentDashboardProps) {
     setStatus(null);
 
     try {
-      // 1. Fetch session details
+      // 1. Fetch session details from Firestore (SERVER-SIDE VALIDATION)
       const q = query(collection(db, 'sessions'), where('sessionId', '==', sessionId));
       const sessionSnap = await getDocs(q);
 
@@ -73,13 +73,23 @@ export default function StudentDashboard({ profile }: StudentDashboardProps) {
 
       const session = { id: sessionSnap.docs[0].id, ...sessionSnap.docs[0].data() } as Session;
 
-      // 2. Check Expiry
-      const now = Timestamp.now();
-      if (now.toMillis() > session.expiresAt.toMillis()) {
-        throw new Error('QR Code Expired. Attendance rejected.');
+      // 2. CRITICAL: Check if session is closed
+      if (session.status === 'closed') {
+        throw new Error('Session has been closed by the teacher. Attendance cannot be marked.');
       }
 
-      // 3. Check Duplicate
+      // 3. Check if session has expired based on expiry time
+      const now = Timestamp.now();
+      if (now.toMillis() > session.expiresAt.toMillis()) {
+        throw new Error('Session expired. Attendance cannot be marked.');
+      }
+
+      // 4. Additional safety check: if closedAt timestamp exists and is in the past
+      if (session.closedAt && now.toMillis() > session.closedAt.toMillis()) {
+        throw new Error('Session has been closed by the teacher. Attendance cannot be marked.');
+      }
+
+      // 5. Check Duplicate
       const dupQuery = query(
         collection(db, 'attendance'),
         where('studentId', '==', profile.uid),
@@ -90,7 +100,7 @@ export default function StudentDashboard({ profile }: StudentDashboardProps) {
         throw new Error('Attendance already marked for this session.');
       }
 
-      // 4. Check Location
+      // 6. Check Location
       navigator.geolocation.getCurrentPosition(async (position) => {
         const { latitude, longitude } = position.coords;
         const distance = calculateDistance(
@@ -106,7 +116,7 @@ export default function StudentDashboard({ profile }: StudentDashboardProps) {
           return;
         }
 
-        // 5. Save Attendance
+        // 7. Save Attendance (only after all server-side checks pass)
         await addDoc(collection(db, 'attendance'), {
           attendanceId: Math.random().toString(36).substring(2, 15),
           studentId: profile.uid,

@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import * as React from 'react';
 import { db } from '../firebase';
-import { collection, addDoc, query, where, onSnapshot, orderBy, serverTimestamp, Timestamp, doc, getDocs } from 'firebase/firestore';
+import { collection, addDoc, query, where, onSnapshot, orderBy, serverTimestamp, Timestamp, doc, getDocs, updateDoc } from 'firebase/firestore';
 import { UserProfile, Session, AttendanceRecord } from '../types';
 import { QRCodeSVG } from 'qrcode.react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -78,6 +78,8 @@ export default function TeacherDashboard({ profile }: TeacherDashboardProps) {
 
       if (diff === 0) {
         clearInterval(interval);
+        // Auto-close session in Firestore when timer expires
+        closeSessionInFirestore();
       }
     }, 1000);
 
@@ -127,6 +129,38 @@ export default function TeacherDashboard({ profile }: TeacherDashboardProps) {
     setStudentSummary(summary);
   };
 
+  const closeSessionInFirestore = async () => {
+    if (!activeSession || !db) return;
+
+    try {
+      const sessionRef = doc(db, 'sessions', activeSession.id);
+      await updateDoc(sessionRef, {
+        status: 'closed',
+        closedAt: serverTimestamp()
+      });
+    } catch (err) {
+      console.error('Error closing session in Firestore:', err);
+    }
+  };
+
+  const handleCloseSession = async () => {
+    if (!activeSession || !db) return;
+
+    try {
+      // Update session status to closed in Firestore
+      const sessionRef = doc(db, 'sessions', activeSession.id);
+      await updateDoc(sessionRef, {
+        status: 'closed',
+        closedAt: serverTimestamp()
+      });
+      // Clear active session from state
+      setActiveSession(null);
+    } catch (err) {
+      console.error('Error closing session:', err);
+      alert('Failed to close session. Please try again.');
+    }
+  };
+
   const generateQR = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!topic || !db) return;
@@ -149,7 +183,8 @@ export default function TeacherDashboard({ profile }: TeacherDashboardProps) {
           teacherLatitude: latitude,
           teacherLongitude: longitude,
           createdAt: now,
-          expiresAt: expiresAt
+          expiresAt: expiresAt,
+          status: 'active'
         };
 
         const docRef = await addDoc(collection(db, 'sessions'), sessionData);
@@ -219,7 +254,7 @@ export default function TeacherDashboard({ profile }: TeacherDashboardProps) {
                   <span>{timeLeft > 0 ? `Expires in ${formatTime(timeLeft)}` : 'Expired'}</span>
                 </div>
                 <button
-                  onClick={() => setActiveSession(null)}
+                  onClick={handleCloseSession}
                   className="px-4 py-2 bg-slate-100 text-slate-600 rounded-xl font-bold hover:bg-slate-200 transition-colors"
                 >
                   Close Session
