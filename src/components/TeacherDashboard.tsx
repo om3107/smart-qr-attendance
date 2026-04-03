@@ -24,10 +24,25 @@ export default function TeacherDashboard({ profile }: TeacherDashboardProps) {
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
   const [selectedSessionAttendance, setSelectedSessionAttendance] = useState<AttendanceRecord[]>([]);
   const [studentSummary, setStudentSummary] = useState<any[]>([]);
+  const [studentRollNumbers, setStudentRollNumbers] = useState<{ [uid: string]: number }>({});
 
   // Fetch all sessions created by this teacher
   useEffect(() => {
     if (!db) return;
+    
+    // Fetch student roll numbers
+    const studentsQuery = query(collection(db, 'users'), where('role', '==', 'Student'));
+    getDocs(studentsQuery).then(snap => {
+      const rollNumbers: { [uid: string]: number } = {};
+      snap.docs.forEach(doc => {
+        const data = doc.data();
+        if (data.rollNumber) {
+          rollNumbers[data.uid] = data.rollNumber;
+        }
+      });
+      setStudentRollNumbers(rollNumbers);
+    });
+    
     const q = query(
       collection(db, 'sessions'),
       where('createdBy', '==', profile.uid),
@@ -60,11 +75,26 @@ export default function TeacherDashboard({ profile }: TeacherDashboardProps) {
     );
 
     const unsubscribe = onSnapshot(q, (snapshot) => {
-      setSessionAttendance(snapshot.docs.map(doc => doc.data() as AttendanceRecord));
+      const attendanceData = snapshot.docs.map(doc => doc.data() as AttendanceRecord);
+      
+      // Sort by roll number
+      const sorted = [...attendanceData].sort((a, b) => {
+        const rollA = studentRollNumbers[a.studentId];
+        const rollB = studentRollNumbers[b.studentId];
+        
+        if (rollA !== undefined && rollB !== undefined) {
+          return rollA - rollB;
+        }
+        if (rollA !== undefined) return -1;
+        if (rollB !== undefined) return 1;
+        return 0;
+      });
+      
+      setSessionAttendance(sorted);
     });
 
     return () => unsubscribe();
-  }, [activeSession]);
+  }, [activeSession, studentRollNumbers]);
 
   // Timer for active session
   useEffect(() => {
@@ -98,8 +128,35 @@ export default function TeacherDashboard({ profile }: TeacherDashboardProps) {
       where('sessionId', '==', selectedSessionId)
     );
 
-    getDocs(q).then(snapshot => {
-      setSelectedSessionAttendance(snapshot.docs.map(doc => doc.data() as AttendanceRecord));
+    getDocs(q).then(async (snapshot) => {
+      const attendanceData = snapshot.docs.map(doc => doc.data() as AttendanceRecord);
+      
+      // Fetch student roll numbers to sort attendance records
+      const studentsQuery = query(collection(db, 'users'), where('role', '==', 'Student'));
+      const studentsSnap = await getDocs(studentsQuery);
+      const studentRollNumbers: { [uid: string]: number } = {};
+      
+      studentsSnap.docs.forEach(doc => {
+        const studentData = doc.data();
+        if (studentData.uid && studentData.rollNumber) {
+          studentRollNumbers[studentData.uid] = studentData.rollNumber;
+        }
+      });
+      
+      // Sort attendance by roll number
+      const sorted = [...attendanceData].sort((a, b) => {
+        const rollA = studentRollNumbers[a.studentId];
+        const rollB = studentRollNumbers[b.studentId];
+        
+        if (rollA !== undefined && rollB !== undefined) {
+          return rollA - rollB;
+        }
+        if (rollA !== undefined) return -1;
+        if (rollB !== undefined) return 1;
+        return 0;
+      });
+      
+      setSelectedSessionAttendance(sorted);
     });
   }, [selectedSessionId]);
 
@@ -120,13 +177,24 @@ export default function TeacherDashboard({ profile }: TeacherDashboardProps) {
       const attended = allAttendance.filter(a => a.studentId === student.uid).length;
       return {
         name: student.name,
+        rollNumber: student.rollNumber || undefined,
         attended,
         total: totalSessions,
         percentage: ((attended / totalSessions) * 100).toFixed(1)
       };
     });
 
-    setStudentSummary(summary);
+    // Sort by roll number (items with roll numbers first in ascending order)
+    const sorted = [...summary].sort((a, b) => {
+      if (a.rollNumber !== undefined && b.rollNumber !== undefined) {
+        return a.rollNumber - b.rollNumber;
+      }
+      if (a.rollNumber !== undefined) return -1;
+      if (b.rollNumber !== undefined) return 1;
+      return 0;
+    });
+
+    setStudentSummary(sorted);
   };
 
   const closeSessionInFirestore = async () => {
@@ -284,9 +352,14 @@ export default function TeacherDashboard({ profile }: TeacherDashboardProps) {
                     >
                       <div className="flex items-center gap-3">
                         <div className="w-8 h-8 bg-blue-100 rounded-full flex items-center justify-center text-blue-600 font-bold text-xs">
-                          {record.studentName.charAt(0)}
+                          {studentRollNumbers[record.studentId] || record.studentName.charAt(0)}
                         </div>
-                        <span className="font-semibold text-slate-700 text-sm">{record.studentName}</span>
+                        <div className="flex flex-col">
+                          {studentRollNumbers[record.studentId] && (
+                            <span className="text-xs text-slate-400 font-medium">Roll No. {studentRollNumbers[record.studentId]}</span>
+                          )}
+                          <span className="font-semibold text-slate-700 text-sm">{record.studentName}</span>
+                        </div>
                       </div>
                       <span className="text-xs text-slate-400 font-medium">
                         {record.timestamp?.toDate().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
@@ -363,6 +436,7 @@ export default function TeacherDashboard({ profile }: TeacherDashboardProps) {
                 <table className="w-full text-left">
                   <thead className="bg-slate-50 text-slate-500 text-xs font-bold uppercase tracking-wider">
                     <tr>
+                      <th className="px-6 py-4">Roll No.</th>
                       <th className="px-6 py-4">Student Name</th>
                       <th className="px-6 py-4">Status</th>
                       <th className="px-6 py-4">Timestamp</th>
@@ -371,11 +445,12 @@ export default function TeacherDashboard({ profile }: TeacherDashboardProps) {
                   <tbody className="divide-y divide-slate-100">
                     {selectedSessionAttendance.length === 0 ? (
                       <tr>
-                        <td colSpan={3} className="px-6 py-12 text-center text-slate-400 text-sm">No attendance records for this session.</td>
+                        <td colSpan={4} className="px-6 py-12 text-center text-slate-400 text-sm">No attendance records for this session.</td>
                       </tr>
                     ) : (
                       selectedSessionAttendance.map((record, i) => (
                         <tr key={i} className="hover:bg-slate-50 transition-colors">
+                          <td className="px-6 py-4 font-semibold text-slate-700">{studentRollNumbers[record.studentId] || '-'}</td>
                           <td className="px-6 py-4 font-semibold text-slate-700">{record.studentName}</td>
                           <td className="px-6 py-4">
                             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-600 text-xs font-bold">
@@ -407,6 +482,7 @@ export default function TeacherDashboard({ profile }: TeacherDashboardProps) {
               <table className="w-full text-left">
                 <thead className="bg-slate-50 text-slate-500 text-[10px] font-bold uppercase tracking-widest">
                   <tr>
+                    <th className="px-4 py-3">Roll No.</th>
                     <th className="px-4 py-3">Student</th>
                     <th className="px-4 py-3 text-center">Attended</th>
                     <th className="px-4 py-3 text-right">%</th>
@@ -415,6 +491,7 @@ export default function TeacherDashboard({ profile }: TeacherDashboardProps) {
                 <tbody className="divide-y divide-slate-100">
                   {studentSummary.map((s, i) => (
                     <tr key={i} className="text-sm">
+                      <td className="px-4 py-3 font-semibold text-slate-700">{s.rollNumber || '-'}</td>
                       <td className="px-4 py-3 font-semibold text-slate-700">{s.name}</td>
                       <td className="px-4 py-3 text-center text-slate-500">{s.attended}/{s.total}</td>
                       <td className="px-4 py-3 text-right">

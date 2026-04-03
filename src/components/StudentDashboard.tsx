@@ -180,6 +180,9 @@ export default function StudentDashboard({ profile }: StudentDashboardProps) {
           </div>
           <div className="text-center sm:text-left space-y-2">
             <h2 className="text-2xl font-bold text-slate-900">Welcome back, {profile.name}!</h2>
+            {profile.rollNumber && (
+              <p className="text-sm text-slate-500 font-semibold">Roll No. {profile.rollNumber} • {profile.name}</p>
+            )}
             <p className="text-slate-500 max-w-md">
               You have attended <span className="font-bold text-blue-600">{attendanceHistory.length}</span> out of <span className="font-bold text-slate-900">{totalSessions}</span> sessions for ERP.
             </p>

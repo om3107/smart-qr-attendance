@@ -21,3 +21,23 @@ export function formatTime(seconds: number): string {
   const secs = seconds % 60;
   return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
+
+/**
+ * Sorts items by roll number in ascending order.
+ * Items with roll numbers are placed first (sorted numerically),
+ * followed by items without roll numbers.
+ */
+export function sortByRollNumber<T extends { rollNumber?: number }>(items: T[]): T[] {
+  return [...items].sort((a, b) => {
+    // Both have roll numbers - sort numerically
+    if (a.rollNumber !== undefined && b.rollNumber !== undefined) {
+      return a.rollNumber - b.rollNumber;
+    }
+    // Only a has roll number - comes first
+    if (a.rollNumber !== undefined) return -1;
+    // Only b has roll number - b comes first
+    if (b.rollNumber !== undefined) return 1;
+    // Neither has roll number - maintain original order
+    return 0;
+  });
+}

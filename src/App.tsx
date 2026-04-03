@@ -7,6 +7,7 @@ import Login from './components/Login';
 import TeacherDashboard from './components/TeacherDashboard';
 import StudentDashboard from './components/StudentDashboard';
 import { Loader2, AlertTriangle, ExternalLink } from 'lucide-react';
+import { initializeRollNumbers } from './utils/initializeRollNumbers';
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -23,6 +24,11 @@ export default function App() {
       if (firebaseUser) {
         setUser(firebaseUser);
         try {
+          // Initialize roll numbers on first load
+          if (db) {
+            await initializeRollNumbers(db);
+          }
+          
           const docRef = doc(db!, 'users', firebaseUser.uid);
           const docSnap = await getDoc(docRef);
           if (docSnap.exists()) {
