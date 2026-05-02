@@ -174,13 +174,19 @@ export default function TeacherDashboard({ profile }: TeacherDashboardProps) {
     const allAttendance = attendanceSnap.docs.map(d => d.data() as AttendanceRecord);
 
     const summary = students.map(student => {
-      const attended = allAttendance.filter(a => a.studentId === student.uid).length;
+      // Count UNIQUE sessions attended (dedup by sessionId to handle old duplicates)
+      const uniqueSessions = new Set(
+        allAttendance
+          .filter(a => a.studentId === student.uid)
+          .map(a => a.sessionId)
+      ).size;
+      
       return {
         name: student.name,
         rollNumber: student.rollNumber || undefined,
-        attended,
+        attended: uniqueSessions,
         total: totalSessions,
-        percentage: ((attended / totalSessions) * 100).toFixed(1)
+        percentage: ((uniqueSessions / totalSessions) * 100).toFixed(1)
       };
     });
 

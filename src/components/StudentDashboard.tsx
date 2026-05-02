@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { db } from '../firebase';
-import { collection, query, where, onSnapshot, getDocs, addDoc, serverTimestamp, Timestamp, orderBy } from 'firebase/firestore';
+import { collection, query, where, onSnapshot, getDocs, setDoc, doc, serverTimestamp, Timestamp, orderBy } from 'firebase/firestore';
 import { UserProfile, Session, AttendanceRecord } from '../types';
 import { motion, AnimatePresence } from 'motion/react';
 import { QrCode, CheckCircle2, XCircle, Loader2, MapPin, History, BarChart3, Clock } from 'lucide-react';
@@ -89,15 +89,19 @@ export default function StudentDashboard({ profile }: StudentDashboardProps) {
         throw new Error('Session has been closed by the teacher. Attendance cannot be marked.');
       }
 
-      // 5. Check Duplicate
-      const dupQuery = query(
-        collection(db, 'attendance'),
-        where('studentId', '==', profile.uid),
-        where('sessionId', '==', sessionId)
+      // 5. Check Duplicate (improved check)
+      const compositeId = `${profile.uid}_${sessionId}`;
+      const existingAttendanceDoc = await getDocs(
+        query(
+          collection(db, 'attendance'),
+          where('attendanceCompositeId', '==', compositeId)
+        )
       );
-      const dupSnap = await getDocs(dupQuery);
-      if (!dupSnap.empty) {
-        throw new Error('Attendance already marked for this session.');
+      
+      if (!existingAttendanceDoc.empty) {
+        setLoading(false);
+        setStatus({ type: 'error', message: 'Attendance already marked for this session.' });
+        return;
       }
 
       // 6. Check Location
@@ -116,8 +120,10 @@ export default function StudentDashboard({ profile }: StudentDashboardProps) {
           return;
         }
 
-        // 7. Save Attendance (only after all server-side checks pass)
-        await addDoc(collection(db, 'attendance'), {
+        // 7. Save Attendance using composite ID (prevents duplicates)
+        const compositeId = `${profile.uid}_${sessionId}`;
+        await setDoc(doc(db, 'attendance', compositeId), {
+          attendanceCompositeId: compositeId,
           attendanceId: Math.random().toString(36).substring(2, 15),
           studentId: profile.uid,
           studentName: profile.name,
@@ -142,7 +148,15 @@ export default function StudentDashboard({ profile }: StudentDashboardProps) {
   };
 
   const attendancePercentage = totalSessions > 0
-    ? ((attendanceHistory.length / totalSessions) * 100).toFixed(1)
+    ? {
+        // Count unique sessions (dedup by sessionId in case old duplicates exist)
+        attended: new Set(attendanceHistory.map(a => a.sessionId)).size,
+        total: totalSessions
+      }
+    : { attended: 0, total: 1 };
+  
+  const attendancePercent = totalSessions > 0
+    ? ((attendancePercentage.attended / attendancePercentage.total) * 100).toFixed(1)
     : '0.0';
 
   return (
@@ -169,12 +183,12 @@ export default function StudentDashboard({ profile }: StudentDashboardProps) {
                 strokeWidth="10"
                 fill="transparent"
                 strokeDasharray={364.4}
-                strokeDashoffset={364.4 - (364.4 * parseFloat(attendancePercentage)) / 100}
+                strokeDashoffset={364.4 - (364.4 * parseFloat(attendancePercent)) / 100}
                 className="text-blue-600 transition-all duration-1000 ease-out"
               />
             </svg>
             <div className="absolute inset-0 flex items-center justify-center flex-col">
-              <span className="text-2xl font-black text-slate-900">{attendancePercentage}%</span>
+              <span className="text-2xl font-black text-slate-900">{attendancePercent}%</span>
               <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Overall</span>
             </div>
           </div>
@@ -184,14 +198,14 @@ export default function StudentDashboard({ profile }: StudentDashboardProps) {
               <p className="text-sm text-slate-500 font-semibold">Roll No. {profile.rollNumber} • {profile.name}</p>
             )}
             <p className="text-slate-500 max-w-md">
-              You have attended <span className="font-bold text-blue-600">{attendanceHistory.length}</span> out of <span className="font-bold text-slate-900">{totalSessions}</span> sessions for ERP.
+              You have attended <span className="font-bold text-blue-600">{attendancePercentage.attended}</span> out of <span className="font-bold text-slate-900">{totalSessions}</span> sessions for ERP.
             </p>
             <div className="pt-2">
               <span className={cn(
                 "px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider",
-                parseFloat(attendancePercentage) >= 75 ? "bg-emerald-50 text-emerald-600" : "bg-orange-50 text-orange-600"
+                parseFloat(attendancePercent) >= 75 ? "bg-emerald-50 text-emerald-600" : "bg-orange-50 text-orange-600"
               )}>
-                {parseFloat(attendancePercentage) >= 75 ? 'On Track' : 'Low Attendance'}
+                {parseFloat(attendancePercent) >= 75 ? 'On Track' : 'Low Attendance'}
               </span>
             </div>
           </div>

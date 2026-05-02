@@ -8,6 +8,7 @@ import TeacherDashboard from './components/TeacherDashboard';
 import StudentDashboard from './components/StudentDashboard';
 import { Loader2, AlertTriangle, ExternalLink } from 'lucide-react';
 import { initializeRollNumbers } from './utils/initializeRollNumbers';
+import { cleanupDuplicateAttendance } from './utils/cleanupDuplicates';
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -27,6 +28,8 @@ export default function App() {
           // Initialize roll numbers on first load
           if (db) {
             await initializeRollNumbers(db);
+            // Clean up any duplicate attendance records
+            await cleanupDuplicateAttendance(db);
           }
           
           const docRef = doc(db!, 'users', firebaseUser.uid);
